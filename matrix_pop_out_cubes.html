@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Matrix Pop Out Cubes</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; }
+        canvas { display: block; }
+    </style>
+</head>
+<body>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+    <script type="module">
+        import * as THREE from 'three';
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+        let scene, camera, renderer, composer;
+        let cubeGroup;
+        const cubes = [];
+        const clock = new THREE.Clock();
+
+        const CUBE_COUNT = 500;
+        const GROUP_RADIUS = 25;
+        let popTimer = 0;
+
+        function init() {
+            // Scene setup
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 70;
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.toneMapping = THREE.ReinhardToneMapping;
+            document.body.appendChild(renderer.domElement);
+
+            // Cube group
+            cubeGroup = new THREE.Group();
+            scene.add(cubeGroup);
+
+            const geometry = new THREE.BoxGeometry(2, 2, 2);
+
+            for (let i = 0; i < CUBE_COUNT; i++) {
+                // Each cube gets its own material instances
+                const baseMaterial = new THREE.MeshBasicMaterial({ color: 0x00ff00, wireframe: true });
+                const glowMaterial = new THREE.MeshBasicMaterial({ color: 0x99ff99, wireframe: true });
+
+                const cube = new THREE.Mesh(geometry, baseMaterial);
+
+                // Position cubes in a sphere
+                const phi = Math.acos(-1 + (2 * i) / CUBE_COUNT);
+                const theta = Math.sqrt(CUBE_COUNT * Math.PI) * phi;
+                cube.position.setFromSphericalCoords(GROUP_RADIUS, phi, theta);
+
+                // Store original state and rotation speeds
+                cube.userData.baseMaterial = baseMaterial;
+                cube.userData.glowMaterial = glowMaterial;
+                cube.userData.isPopped = false;
+                cube.userData.popDuration = 0;
+                cube.originalScale = cube.scale.clone();
+                cube.userData.rotationSpeed = {
+                    x: (Math.random() - 0.5) * 0.02,
+                    y: (Math.random() - 0.5) * 0.02,
+                    z: (Math.random() - 0.5) * 0.02
+                };
+
+                cubes.push(cube);
+                cubeGroup.add(cube);
+            }
+
+            // Post-processing setup
+            const renderScene = new RenderPass(scene, camera);
+            const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.4, 0.85);
+            bloomPass.threshold = 0.1; // Only bloom bright things
+            bloomPass.strength = 0.6; // Reduced strength
+            bloomPass.radius = 0.2; // Reduced radius
+
+            composer = new EffectComposer(renderer);
+            composer.addPass(renderScene);
+            composer.addPass(bloomPass);
+
+            // Event listeners
+            window.addEventListener('resize', onWindowResize);
+            
+            // Start the animation loop
+            animate();
+        }
+
+        function onWindowResize() {
+            const width = window.innerWidth;
+            const height = window.innerHeight;
+
+            camera.aspect = width / height;
+            camera.updateProjectionMatrix();
+
+            renderer.setSize(width, height);
+            composer.setSize(width, height);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const delta = clock.getDelta();
+            const time = clock.getElapsedTime();
+
+            // Swirl the entire group
+            cubeGroup.rotation.x = time * 0.05;
+            cubeGroup.rotation.y = time * 0.03;
+
+            // Handle cube animations
+            cubes.forEach(cube => {
+                // Individual rotation
+                cube.rotation.x += cube.userData.rotationSpeed.x;
+                cube.rotation.y += cube.userData.rotationSpeed.y;
+                cube.rotation.z += cube.userData.rotationSpeed.z;
+
+                // Handle popped state
+                if (cube.userData.isPopped) {
+                    cube.userData.popDuration -= delta;
+                    if (cube.userData.popDuration <= 0) {
+                        cube.material = cube.userData.baseMaterial;
+                        cube.scale.copy(cube.originalScale);
+                        cube.userData.isPopped = false;
+                    }
+                }
+            });
+
+            // Trigger a new pop/glow periodically
+            popTimer -= delta;
+            if (popTimer <= 0) {
+                popTimer = 0.1; // Every 0.1 seconds
+                const unpoppedCubes = cubes.filter(c => !c.userData.isPopped);
+                if (unpoppedCubes.length > 0) {
+                    const randomIndex = Math.floor(Math.random() * unpoppedCubes.length);
+                    const cube = unpoppedCubes[randomIndex];
+
+                    cube.material = cube.userData.glowMaterial;
+                    cube.scale.set(1.5, 1.5, 1.5);
+                    cube.userData.isPopped = true;
+                    cube.userData.popDuration = 0.5; // Glow for 0.5 seconds
+                }
+            }
+
+            composer.render();
+        }
+
+        init();
+    </script>
+</body>
+</html>
